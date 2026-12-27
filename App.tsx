@@ -7,10 +7,16 @@ const CITIES = ['Kielce'];
 
 const EVENTS = [
   { id: 1, title: 'Festiwal pizzy', date: '31-12-2026', price: 0, city: 'Kielce', category: 'jedzenie' },
-  { id: 2, title: 'Koncert', date: '31-12-2026', price: 100, city: 'Kielce', category: 'muzyka' },
+  { id: 2, title: 'Koncert', date: '01-12-2027', price: 100, city: 'Kielce', category: 'muzyka' },
+  { id: 3, title: 'Targi roślin', date: '10-09-2026', price: 20, city: 'Kielce', category: 'inne '}
 ];
 
 type Event = (typeof EVENTS)[number];
+
+const sortableDate = (date: string) => date.split('-').reverse().join('-');
+
+// Wydarzenie mija dopiero z końcem swojego dnia (czas lokalny telefonu)
+const isPast = (date: string) => new Date(`${sortableDate(date)}T23:59:59`) < new Date();
 
 function Section({ title, events }: { title: string; events: Event[] }) {
   return (
@@ -38,11 +44,12 @@ export default function App() {
 
   const found = EVENTS.filter(
     (e) =>
+      !isPast(e.date) &&
       e.city === city &&
       (!onlyFree || e.price === 0) &&
       e.title.toLowerCase().includes(query.toLowerCase()),
   );
-  const upcoming = [...found].sort((a, b) => a.date.localeCompare(b.date));
+  const upcoming = [...found].sort((a, b) => sortableDate(a.date).localeCompare(sortableDate(b.date)));
   const free = found.filter((e) => e.price === 0);
 
   return (
