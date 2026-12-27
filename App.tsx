@@ -2,9 +2,15 @@ import { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, useColorScheme, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import MapView from 'react-native-maps';
 
 
-const CITIES = ['Kielce', 'Kraków'];
+// środek mapy dla każdego miasta
+const CITY_COORDS: Record<string, { latitude: number; longitude: number }> = {
+  Kielce: { latitude: 50.8703, longitude: 20.6275 },
+  Kraków: { latitude: 50.0617, longitude: 19.9373 },
+};
+const CITIES = Object.keys(CITY_COORDS);
 const PROFILE_OPTIONS = ['Zaloguj się', 'Ulubione', 'Ustawienia'];
 
 const THEME_KEY = 'theme';
@@ -19,7 +25,7 @@ type Theme = (typeof THEMES)[number]['id'];
 const EVENTS = [
   { id: 1, title: 'Festiwal pizzy', date: '31-12-2026', price: 0, city: 'Kielce', category: 'jedzenie' },
   { id: 2, title: 'Koncert', date: '01-12-2027', price: 100, city: 'Kielce', category: 'muzyka' },
-  { id: 3, title: 'Targi roślin', date: '10-09-2026', price: 20, city: 'Kielce', category: 'inne '}
+  { id: 3, title: 'Targi roślin', date: '10-09-2026', price: 20, city: 'Kielce', category: 'inne' },
 ];
 
 type Event = (typeof EVENTS)[number];
@@ -52,7 +58,7 @@ export default function App() {
   const [cityListOpen, setCityListOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [onlyFree, setOnlyFree] = useState(false);
-  const [screen, setScreen] = useState<'home' | 'profile' | 'settings'>('home');
+  const [screen, setScreen] = useState<'home' | 'profile' | 'settings' | 'map'>('home');
   const [theme, setTheme] = useState<Theme>('system');
 
  
@@ -75,6 +81,11 @@ export default function App() {
     setTheme(next);
     AsyncStorage.setItem(THEME_KEY, next).catch(console.warn);
   };
+
+  const mapProps = {
+    initialRegion: { ...CITY_COORDS[city], latitudeDelta: 0.08, longitudeDelta: 0.08 },
+    userInterfaceStyle: isDark ? 'dark' : 'light',
+  } as const;
 
   const goBack = () => setScreen(screen === 'settings' ? 'profile' : 'home');
 
@@ -103,8 +114,11 @@ export default function App() {
         </Pressable>
       </View>
 
-      <Modal visible={screen !== 'home'} animationType="none" onRequestClose={goBack}>
+      <Modal visible={screen !== 'home'} animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={goBack}>
         <View style={[styles.page, styles.container]}>
+          {screen === 'map' && (
+            <MapView style={StyleSheet.absoluteFill} {...mapProps} zoomControlEnabled mapPadding={{ top: 0, right: 0, bottom: 40, left: 0 }} />
+          )}
           <Pressable style={styles.button} accessibilityRole="button" onPress={goBack}>
             <Text style={styles.text}>← Wróć</Text>
           </Pressable>
@@ -209,9 +223,18 @@ export default function App() {
 
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Mapa</Text>
-        <View style={styles.mapPlaceholder}>
-          <Text style={styles.text}>mapa</Text>
-        </View>
+        <Pressable
+          style={styles.mapBox}
+          accessibilityRole="button"
+          accessibilityLabel="Otwórz mapę na całym ekranie"
+          onPress={() => setScreen('map')}
+        >
+          {/* pointerEvents="none": podgląd nie przejmuje dotyku, więc kliknięcie trafia w przycisk */}
+          <View style={styles.map} pointerEvents="none">
+            {/* key: zmiana miasta albo trybu tworzy mapę od nowa, bo na Androidzie działająca mapa ich nie podmienia */}
+            <MapView key={`${city}-${isDark}`} style={styles.map} {...mapProps} />
+          </View>
+        </Pressable>
       </View>
 
       <StatusBar style={isDark ? 'light' : 'dark'} />
@@ -233,7 +256,7 @@ const createStyles = (c: typeof LIGHT) => StyleSheet.create({
   avatarBody: { width: 24, height: 11, borderTopLeftRadius: 11, borderTopRightRadius: 11, borderWidth: 2, borderBottomWidth: 0, borderColor: c.text },
   profileOption: { minHeight: 48, justifyContent: 'center', borderWidth: 1, borderColor: c.borderLight, borderRadius: 8, paddingHorizontal: 12, marginBottom: 8 },
   search: { color: c.text, borderWidth: 1, borderColor: c.border, borderRadius: 8, padding: 10, marginVertical: 12 },
-  button: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', borderWidth: 1, borderColor: c.border, borderRadius: 8, paddingHorizontal: 12 },
+  button: { backgroundColor: c.background, alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', borderWidth: 1, borderColor: c.border, borderRadius: 8, paddingHorizontal: 12 },
   panel: { borderWidth: 1, borderColor: c.borderLight, borderRadius: 8, paddingHorizontal: 12, marginTop: 8 },
   cityBox: { borderWidth: 1, borderColor: c.border, borderRadius: 8 },
   cityHeader: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 60, paddingHorizontal: 14 },
@@ -250,7 +273,8 @@ const createStyles = (c: typeof LIGHT) => StyleSheet.create({
   sectionTitle: { color: c.text, fontSize: 18, fontWeight: 'bold', marginBottom: 8 },
   card: { borderWidth: 1, borderColor: c.borderLight, borderRadius: 8, padding: 10, marginBottom: 8 },
   cardTitle: { color: c.text, fontWeight: 'bold' },
-  mapPlaceholder: { height: 150, borderWidth: 1, borderColor: c.borderLight, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  mapBox: { height: 300, borderWidth: 1, borderColor: c.borderLight, borderRadius: 8, overflow: 'hidden' },
+  map: { flex: 1 },
 });
 
 const lightStyles = createStyles(LIGHT);
