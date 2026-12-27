@@ -1,10 +1,20 @@
-import { useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, useColorScheme, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 
 const CITIES = ['Kielce', 'Kraków'];
 const PROFILE_OPTIONS = ['Zaloguj się', 'Ulubione', 'Ustawienia'];
+
+const THEME_KEY = 'theme';
+const THEMES = [
+  { id: 'light', label: 'Jasny' },
+  { id: 'dark', label: 'Ciemny' },
+  { id: 'system', label: 'Systemowy' },
+] as const;
+
+type Theme = (typeof THEMES)[number]['id'];
 
 const EVENTS = [
   { id: 1, title: 'Festiwal pizzy', date: '31-12-2026', price: 0, city: 'Kielce', category: 'jedzenie' },
@@ -19,15 +29,15 @@ const sortableDate = (date: string) => date.split('-').reverse().join('-');
 // wydarzenie mija z końcem dnia
 const isPast = (date: string) => new Date(`${sortableDate(date)}T23:59:59`) < new Date();
 
-function Section({ title, events }: { title: string; events: Event[] }) {
+function Section({ title, events, styles }: { title: string; events: Event[]; styles: Styles }) {
   return (
     <View style={styles.section}>
       <Text style={styles.sectionTitle}>{title}</Text>
-      {events.length === 0 && <Text>Brak wydarzeń</Text>}
+      {events.length === 0 && <Text style={styles.text}>Brak wydarzeń</Text>}
       {events.map((e) => (
         <View key={e.id} style={styles.card}>
           <Text style={styles.cardTitle}>{e.title}</Text>
-          <Text>
+          <Text style={styles.text}>
             {e.date} · {e.category} · {e.price === 0 ? 'Darmowe' : `${e.price} zł`}
           </Text>
         </View>
@@ -42,7 +52,31 @@ export default function App() {
   const [cityListOpen, setCityListOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [onlyFree, setOnlyFree] = useState(false);
-  const [profileOpen, setProfileOpen] = useState(false);
+  const [screen, setScreen] = useState<'home' | 'profile' | 'settings'>('home');
+  const [theme, setTheme] = useState<Theme>('system');
+
+ 
+  // kolor aplikacji
+  const systemScheme = useColorScheme();
+  const isDark = theme === 'system' ? systemScheme === 'dark' : theme === 'dark';
+  const colors = isDark ? DARK : LIGHT;
+  const styles = isDark ? darkStyles : lightStyles;
+
+  useEffect(() => {
+    AsyncStorage.getItem(THEME_KEY)
+      .then((saved) => {
+        const found = THEMES.find((t) => t.id === saved);
+        if (found) setTheme(found.id);
+      })
+      .catch(console.warn);
+  }, []);
+
+  const changeTheme = (next: Theme) => {
+    setTheme(next);
+    AsyncStorage.setItem(THEME_KEY, next).catch(console.warn);
+  };
+
+  const goBack = () => setScreen(screen === 'settings' ? 'profile' : 'home');
 
   const found = EVENTS.filter(
     (e) =>
@@ -55,32 +89,60 @@ export default function App() {
   const free = found.filter((e) => e.price === 0);
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView style={styles.page} contentContainerStyle={styles.container}>
       <View style={styles.topRow}>
         <Text style={styles.header}>Cześć!</Text>
         <Pressable
           style={styles.profileButton}
           accessibilityRole="button"
           accessibilityLabel="Profil"
-          onPress={() => setProfileOpen(true)}
+          onPress={() => setScreen('profile')}
         >
           <View style={styles.avatarHead} />
           <View style={styles.avatarBody} />
         </Pressable>
       </View>
 
-      <Modal visible={profileOpen} animationType="none" onRequestClose={() => setProfileOpen(false)}>
-        <View style={styles.container}>
-          <Pressable style={styles.button} accessibilityRole="button" onPress={() => setProfileOpen(false)}>
-            <Text>← Wróć</Text>
+      <Modal visible={screen !== 'home'} animationType="none" onRequestClose={goBack}>
+        <View style={[styles.page, styles.container]}>
+          <Pressable style={styles.button} accessibilityRole="button" onPress={goBack}>
+            <Text style={styles.text}>← Wróć</Text>
           </Pressable>
-          <View style={styles.section}>
-            {PROFILE_OPTIONS.map((label) => (
-              <Pressable key={label} style={styles.profileOption} accessibilityRole="button">
-                <Text style={styles.cardTitle}>{label}</Text>
-              </Pressable>
-            ))}
-          </View>
+
+          {screen === 'profile' && (
+            <View style={styles.section}>
+              {PROFILE_OPTIONS.map((label) => (
+                <Pressable
+                  key={label}
+                  style={styles.profileOption}
+                  accessibilityRole="button"
+                  onPress={label === 'Ustawienia' ? () => setScreen('settings') : undefined}
+                >
+                  <Text style={styles.cardTitle}>{label}</Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
+
+          {screen === 'settings' && (
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>Tryb</Text>
+              <View style={styles.cityBox}>
+                {THEMES.map((t, index) => (
+                  <Pressable
+                    key={t.id}
+                    style={[styles.option, index === 0 && { borderTopWidth: 0 }]}
+                    accessibilityRole="radio"
+                    aria-checked={t.id === theme}
+                    onPress={() => changeTheme(t.id)}
+                  >
+                    <Text style={styles.cityName}>{t.label}</Text>
+                    {t.id === theme && <Text style={styles.text}>✓</Text>}
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+          )}
         </View>
       </Modal>
 
@@ -113,7 +175,7 @@ export default function App() {
               }}
             >
               <Text style={styles.cityName}>{c}</Text>
-              {c === city && <Text>✓</Text>}
+              {c === city && <Text style={styles.text}>✓</Text>}
             </Pressable>
           ))}
       </View>
@@ -121,6 +183,7 @@ export default function App() {
       <TextInput
         style={styles.search}
         placeholder="Szukaj wydarzeń..."
+        placeholderTextColor={colors.muted}
         value={query}
         onChangeText={setQuery}
       />
@@ -131,56 +194,65 @@ export default function App() {
         aria-expanded={filtersOpen}
         onPress={() => setFiltersOpen((open) => !open)}
       >
-        <Text>Filtry{onlyFree ? ' (1)' : ''} {filtersOpen ? '▲' : '▼'}</Text>
+        <Text style={styles.text}>Filtry{onlyFree ? ' (1)' : ''} {filtersOpen ? '▲' : '▼'}</Text>
       </Pressable>
       {filtersOpen && (
         <View style={[styles.panel, styles.filterRow]}>
-          <Text>Tylko darmowe</Text>
+          <Text style={styles.text}>Tylko darmowe</Text>
           <Switch value={onlyFree} onValueChange={setOnlyFree} accessibilityLabel="Tylko darmowe" />
         </View>
       )}
 
-      <Section title="Polecane" events={found} />
-      <Section title="Zbliżające się" events={upcoming} />
-      <Section title="Darmowe" events={free} />
+      <Section title="Polecane" events={found} styles={styles} />
+      <Section title="Zbliżające się" events={upcoming} styles={styles} />
+      <Section title="Darmowe" events={free} styles={styles} />
 
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Mapa</Text>
         <View style={styles.mapPlaceholder}>
-          <Text>mapa</Text>
+          <Text style={styles.text}>mapa</Text>
         </View>
       </View>
 
-      <StatusBar style="auto" />
+      <StatusBar style={isDark ? 'light' : 'dark'} />
     </ScrollView>
   );
 }
 
-const styles = StyleSheet.create({
+const LIGHT = { background: '#fff', text: '#222', muted: '#666', border: '#999', borderLight: '#ccc', line: '#eee' };
+const DARK = { background: '#121212', text: '#f2f2f2', muted: '#aaa', border: '#777', borderLight: '#444', line: '#2a2a2a' };
+
+const createStyles = (c: typeof LIGHT) => StyleSheet.create({
+  page: { flex: 1, backgroundColor: c.background },
+  text: { color: c.text },
   container: { padding: 16, paddingTop: 60 },
   topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
-  header: { fontSize: 24, fontWeight: 'bold' },
+  header: { color: c.text, fontSize: 24, fontWeight: 'bold' },
   profileButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', gap: 3 },
-  avatarHead: { width: 13, height: 13, borderRadius: 7, borderWidth: 2, borderColor: '#222' },
-  avatarBody: { width: 24, height: 11, borderTopLeftRadius: 11, borderTopRightRadius: 11, borderWidth: 2, borderBottomWidth: 0, borderColor: '#222' },
-  profileOption: { minHeight: 48, justifyContent: 'center', borderWidth: 1, borderColor: '#ccc', borderRadius: 8, paddingHorizontal: 12, marginBottom: 8 },
-  search: { borderWidth: 1, borderColor: '#999', borderRadius: 8, padding: 10, marginVertical: 12 },
-  button: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', borderWidth: 1, borderColor: '#999', borderRadius: 8, paddingHorizontal: 12 },
-  panel: { borderWidth: 1, borderColor: '#ccc', borderRadius: 8, paddingHorizontal: 12, marginTop: 8 },
-  cityBox: { borderWidth: 1, borderColor: '#999', borderRadius: 8 },
+  avatarHead: { width: 13, height: 13, borderRadius: 7, borderWidth: 2, borderColor: c.text },
+  avatarBody: { width: 24, height: 11, borderTopLeftRadius: 11, borderTopRightRadius: 11, borderWidth: 2, borderBottomWidth: 0, borderColor: c.text },
+  profileOption: { minHeight: 48, justifyContent: 'center', borderWidth: 1, borderColor: c.borderLight, borderRadius: 8, paddingHorizontal: 12, marginBottom: 8 },
+  search: { color: c.text, borderWidth: 1, borderColor: c.border, borderRadius: 8, padding: 10, marginVertical: 12 },
+  button: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', borderWidth: 1, borderColor: c.border, borderRadius: 8, paddingHorizontal: 12 },
+  panel: { borderWidth: 1, borderColor: c.borderLight, borderRadius: 8, paddingHorizontal: 12, marginTop: 8 },
+  cityBox: { borderWidth: 1, borderColor: c.border, borderRadius: 8 },
   cityHeader: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 60, paddingHorizontal: 14 },
   cityText: { flex: 1 },
-  cityLabel: { fontSize: 12, color: '#666' },
-  cityName: { fontSize: 16, fontWeight: '600' },
-  pin: { width: 18, height: 18, borderWidth: 2, borderColor: '#222', borderRadius: 9, borderBottomRightRadius: 0, transform: [{ rotate: '45deg' }], alignItems: 'center', justifyContent: 'center' },
-  pinDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: '#222' },
-  chevron: { width: 9, height: 9, borderRightWidth: 2, borderBottomWidth: 2, borderColor: '#222', marginTop: -5, transform: [{ rotate: '45deg' }] },
+  cityLabel: { fontSize: 12, color: c.muted },
+  cityName: { color: c.text, fontSize: 16, fontWeight: '600' },
+  pin: { width: 18, height: 18, borderWidth: 2, borderColor: c.text, borderRadius: 9, borderBottomRightRadius: 0, transform: [{ rotate: '45deg' }], alignItems: 'center', justifyContent: 'center' },
+  pinDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: c.text },
+  chevron: { width: 9, height: 9, borderRightWidth: 2, borderBottomWidth: 2, borderColor: c.text, marginTop: -5, transform: [{ rotate: '45deg' }] },
   chevronUp: { marginTop: 5, transform: [{ rotate: '225deg' }] },
-  option: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 48, paddingHorizontal: 14, borderTopWidth: 1, borderTopColor: '#eee' },
+  option: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 48, paddingHorizontal: 14, borderTopWidth: 1, borderTopColor: c.line },
   filterRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 },
   section: { marginTop: 16 },
-  sectionTitle: { fontSize: 18, fontWeight: 'bold', marginBottom: 8 },
-  card: { borderWidth: 1, borderColor: '#ccc', borderRadius: 8, padding: 10, marginBottom: 8 },
-  cardTitle: { fontWeight: 'bold' },
-  mapPlaceholder: { height: 150, borderWidth: 1, borderColor: '#ccc', borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  sectionTitle: { color: c.text, fontSize: 18, fontWeight: 'bold', marginBottom: 8 },
+  card: { borderWidth: 1, borderColor: c.borderLight, borderRadius: 8, padding: 10, marginBottom: 8 },
+  cardTitle: { color: c.text, fontWeight: 'bold' },
+  mapPlaceholder: { height: 150, borderWidth: 1, borderColor: c.borderLight, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
 });
+
+const lightStyles = createStyles(LIGHT);
+const darkStyles = createStyles(DARK);
+type Styles = typeof lightStyles;
